@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const app = express();
 const port = Number(process.env.PORT || 5174);
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const serverEntryPath = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(serverEntryPath);
 const distPath = path.resolve(__dirname, '..', 'dist');
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === serverEntryPath;
 const amapWebServiceKey = process.env.AMAP_WEB_SERVICE_KEY || '';
 const forceMockData = process.env.MOCK_DATA === 'true';
 const responseCache = new Map();
@@ -388,9 +390,13 @@ if (fs.existsSync(path.join(distPath, 'index.html'))) {
   });
 }
 
-app.listen(port, () => {
-  console.log(`Changchun traffic API listening at http://127.0.0.1:${port}`);
-});
+export default app;
+
+if (process.env.VERCEL !== '1' && isDirectRun) {
+  app.listen(port, () => {
+    console.log(`Changchun traffic API listening at http://127.0.0.1:${port}`);
+  });
+}
 
 function shouldUseMockData() {
   return forceMockData || !amapWebServiceKey;
