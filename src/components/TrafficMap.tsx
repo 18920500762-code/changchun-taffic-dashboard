@@ -1,5 +1,5 @@
-import { LocateFixed, MapPin, Navigation, Timer } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { LocateFixed, MapPin, Navigation, Search, Timer } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { RoadRecord, RuntimeConfig, TrafficStatus } from '../types';
 import { formatClock, statusLabel, statusTone } from '../utils/format';
 
@@ -16,7 +16,9 @@ interface TrafficMapProps {
   config: RuntimeConfig | null;
   roads: RoadRecord[];
   selectedRoad: RoadRecord | null;
-  onSelectRoad: (road: RoadRecord) => void;
+  focusTick: number;
+  focusIntent: 'normal' | 'search';
+  onSelectRoad: (road: RoadRecord, intent?: 'normal' | 'search') => void;
 }
 
 const statusColors: Record<TrafficStatus, string> = {
@@ -26,15 +28,48 @@ const statusColors: Record<TrafficStatus, string> = {
   unknown: '#8e98a8'
 };
 
-export function TrafficMap({ config, roads, selectedRoad, onSelectRoad }: TrafficMapProps) {
+function normalizeRoadSearch(value: string) {
+  return value.trim().toLocaleLowerCase('zh-CN').replace(/\s+/g, '');
+}
+
+function findBestRoadMatch(roads: RoadRecord[], query: string) {
+  const normalizedQuery = normalizeRoadSearch(query);
+  if (!normalizedQuery) {
+    return null;
+  }
+
+  return (
+    roads.find((road) => normalizeRoadSearch(road.name) === normalizedQuery) ||
+    roads.find((road) => normalizeRoadSearch(`${road.name}${road.direction || ''}`).includes(normalizedQuery)) ||
+    null
+  );
+}
+
+export function TrafficMap({ config, roads, selectedRoad, focusTick, focusIntent, onSelectRoad }: TrafficMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
   const trafficLayerRef = useRef<any>(null);
   const highlightRef = useRef<any>(null);
   const [mapState, setMapState] = useState<'mock' | 'loading' | 'ready' | 'failed'>('mock');
+  const [roadQuery, setRoadQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const amapKey = config?.amapJsKey || import.meta.env.VITE_AMAP_JS_KEY || '';
   const securityCode = config?.amapSecurityCode || import.meta.env.VITE_AMAP_SECURITY_CODE || '';
+
+  const roadMatches = useMemo(() => {
+    const normalizedQuery = normalizeRoadSearch(roadQuery);
+    if (!normalizedQuery) {
+      return [];
+    }
+
+    return roads
+      .filter((road) => {
+        const searchable = normalizeRoadSearch(`${road.name} ${road.direction || ''}`);
+        return searchable.includes(normalizedQuery);
+      })
+      .slice(0, 6);
+  }, [roads, roadQuery]);
 
   useEffect(() => {
     if (!amapKey || !containerRef.current) {
@@ -127,17 +162,88 @@ export function TrafficMap({ config, roads, selectedRoad, onSelectRoad }: Traffi
 
     highlightRef.current = polyline;
     mapRef.current.add(polyline);
-    mapRef.current.setFitView([polyline], false, [90, 90, 90, 90], 12);
-  }, [mapState, selectedRoad]);
+    const fitPadding = focusIntent === 'search' ? [46, 46, 46, 46] : [90, 90, 90, 90];
+    const maxZoom = focusIntent === 'search' ? 16 : 12;
+    mapRef.current.setFitView([polyline], false, fitPadding, maxZoom);
+  }, [mapState, selectedRoad, focusTick, focusIntent]);
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submittedQuery = (form.elements.namedItem('roadQuery') as HTMLInputElement | null)?.value ?? roadQuery;
+    submitRoadSearch(submittedQuery);
+  }
+
+  function submitRoadSearch(queryValue: string) {
+    const targetRoad = findBestRoadMatch(roads, queryValue);
+    if (!targetRoad) {
+      setSearchOpen(true);
+      return;
+    }
+
+    setRoadQuery(targetRoad.name);
+    setSearchOpen(false);
+    onSelectRoad(targetRoad, 'search');
+    window.setTimeout(() => setSearchOpen(false), 0);
+  }
+
+  function handlePickRoad(road: RoadRecord) {
+    setRoadQuery(road.name);
+    setSearchOpen(false);
+    onSelectRoad(road, 'search');
+    window.setTimeout(() => setSearchOpen(false), 0);
+  }
 
   const showMockMap = mapState === 'mock' || mapState === 'failed';
 
   return (
     <section className="map-stage" aria-label="长春实时路况地图">
       <div className="map-toolbar">
-        <div>
-          <p className="section-kicker">Live map</p>
-          <h1>长春实时路况监测平台</h1>
+        <div className="map-title-stack">
+          <div>
+            <p className="section-kicker">Live map</p>
+            <h1>长春实时路况监测平台</h1>
+          </div>
+          <form className="map-search" onSubmit={handleSearchSubmit}>
+            <Search size={16} aria-hidden="true" />
+            <input
+              name="roadQuery"
+              value={roadQuery}
+              onChange={(event) => {
+                setRoadQuery(event.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  submitRoadSearch(event.currentTarget.value);
+                }
+              }}
+              placeholder="搜索道路并定位"
+              aria-label="搜索道路并在地图上定位"
+            />
+            <button type="submit" title="定位道路" aria-label="定位道路">
+              <MapPin size={16} aria-hidden="true" />
+            </button>
+          </form>
+          {searchOpen && roadQuery.trim().length > 0 && (
+            <div className="map-search-results" aria-live="polite">
+              {roadMatches.length === 0 ? (
+                <span className="map-search-empty">未找到匹配道路</span>
+              ) : (
+                roadMatches.map((road) => (
+                  <button key={road.id} type="button" onClick={() => handlePickRoad(road)}>
+                    <span>
+                      <strong>{road.name}</strong>
+                      <small>{road.direction || '方向未知'}</small>
+                    </span>
+                    <i className={statusTone(road.status)}>{statusLabel(road.status, road.statusText)}</i>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
         <div className="map-badges">
           <span className="mode-badge">{mapState === 'ready' ? '高德实时图层' : '模拟路网'}</span>

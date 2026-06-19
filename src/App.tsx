@@ -14,6 +14,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [selectedRoadId, setSelectedRoadId] = useState<string | null>(null);
+  const [mapFocusTick, setMapFocusTick] = useState(0);
+  const [mapFocusIntent, setMapFocusIntent] = useState<'normal' | 'search'>('normal');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastSuccessfulUpdate, setLastSuccessfulUpdate] = useState<string | null>(null);
@@ -96,6 +98,12 @@ export default function App() {
   const sourceLabel = getSourceLabel(config, traffic, weather);
   const noticeText = [...new Set(notices)].slice(0, 2).join('；');
 
+  const focusRoad = useCallback((road: RoadRecord, intent: 'normal' | 'search' = 'normal') => {
+    setSelectedRoadId(road.id);
+    setMapFocusIntent(intent);
+    setMapFocusTick((current) => current + 1);
+  }, []);
+
   return (
     <main className="app-shell">
       <aside className="insight-rail">
@@ -146,7 +154,7 @@ export default function App() {
           selectedRoadId={selectedRoad?.id ?? null}
           onQueryChange={setQuery}
           onFilterChange={setFilter}
-          onSelectRoad={(road: RoadRecord) => setSelectedRoadId(road.id)}
+          onSelectRoad={focusRoad}
         />
 
         <WeatherPanel districts={weather?.districts ?? []} />
@@ -156,7 +164,9 @@ export default function App() {
         config={config}
         roads={allRoads}
         selectedRoad={selectedRoad}
-        onSelectRoad={(road) => setSelectedRoadId(road.id)}
+        focusTick={mapFocusTick}
+        focusIntent={mapFocusIntent}
+        onSelectRoad={focusRoad}
       />
     </main>
   );
