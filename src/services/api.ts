@@ -1,15 +1,28 @@
 import type { RuntimeConfig, TrafficPayload, WeatherPayload } from '../types';
+import { buildStaticRuntimeConfig, buildStaticTraffic, buildStaticWeather } from './mockData';
 
 export async function getRuntimeConfig(): Promise<RuntimeConfig> {
-  return fetchJson<RuntimeConfig>('/api/runtime-config');
+  try {
+    return await fetchJson<RuntimeConfig>('/api/runtime-config');
+  } catch {
+    return buildStaticRuntimeConfig();
+  }
 }
 
 export async function getTraffic(): Promise<TrafficPayload> {
-  return fetchJson<TrafficPayload>('/api/traffic');
+  try {
+    return await fetchJson<TrafficPayload>('/api/traffic');
+  } catch {
+    return buildStaticTraffic();
+  }
 }
 
 export async function getWeather(): Promise<WeatherPayload> {
-  return fetchJson<WeatherPayload>('/api/weather');
+  try {
+    return await fetchJson<WeatherPayload>('/api/weather');
+  } catch {
+    return buildStaticWeather();
+  }
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
